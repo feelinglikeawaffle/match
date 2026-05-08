@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Word Convergence</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <h1>Word Convergence</h1>
+
+    <div class="controls">
+      <label for="categorySelect"><strong>Category:</strong></label>
+      <select id="categorySelect">
+        <option value="food">Food</option>
+        <option value="animals">Animals</option>
+        <option value="countries">Countries</option>
+      </select>
+
+      <button id="newRoundBtn">New Round</button>
+    </div>
+
+    <div class="status">
+      <div><strong>Turns:</strong> <span id="turnCount">0</span></div>
+      <div><strong>State:</strong> <span id="gameState">Waiting to start…</span></div>
+    </div>
+
+    <div class="history" id="history"></div>
+
+    <div class="input-area">
+      <input id="playerInput" type="text" placeholder="Type a word in the category…" autocomplete="off">
+      <button id="submitWordBtn">Play Word</button>
+    </div>
+
+    <div class="hint">
+      Try to meet the AI on the same word. It’s actively predicting your next move.
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
