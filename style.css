@@ -18,7 +18,7 @@ body {
   background: rgba(10, 10, 20, 0.95);
   border-radius: 16px;
   padding: 24px 28px 20px;
-  width: 480px;
+  width: 520px;
   max-width: 95vw;
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6);
   border: 1px solid rgba(255, 255, 255, 0.06);
@@ -96,6 +96,7 @@ button:disabled {
   gap: 8px;
   margin-bottom: 6px;
   font-size: 13px;
+  animation: fadeInUp 0.18s ease-out;
 }
 
 .turn-label {
@@ -125,10 +126,14 @@ button:disabled {
   padding: 4px 6px;
 }
 
+.input-wrapper {
+  position: relative;
+}
+
 .input-area {
   display: flex;
   gap: 8px;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 
 .input-area input {
@@ -141,10 +146,35 @@ button:disabled {
   text-align: center;
 }
 
-/* Simple fade-in for new turns */
-.turn-row {
-  animation: fadeInUp 0.18s ease-out;
+/* Autocomplete dropdown */
+
+.autocomplete {
+  position: absolute;
+  left: 0;
+  right: 110px; /* leave room for button */
+  top: 34px;
+  background: rgba(10, 10, 20, 0.98);
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.6);
+  max-height: 180px;
+  overflow-y: auto;
+  z-index: 10;
+  display: none;
 }
+
+.autocomplete-item {
+  padding: 6px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.autocomplete-item:hover,
+.autocomplete-item.active {
+  background: rgba(79, 70, 229, 0.35);
+}
+
+/* Animations */
 
 @keyframes fadeInUp {
   from {
