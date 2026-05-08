@@ -22,18 +22,21 @@
 
     <div class="status">
       <div><strong>Turns:</strong> <span id="turnCount">0</span></div>
-      <div><strong>State:</strong> <span id="gameState">Waiting to start…</span></div>
+      <div><strong>State:</strong> <span id="gameState">Pick a category and start a new round.</span></div>
     </div>
 
     <div class="history" id="history"></div>
 
-    <div class="input-area">
-      <input id="playerInput" type="text" placeholder="Type a word in the category…" autocomplete="off">
-      <button id="submitWordBtn">Play Word</button>
+    <div class="input-wrapper">
+      <div class="input-area">
+        <input id="playerInput" type="text" placeholder="Type any word in the category…" autocomplete="off">
+        <button id="submitWordBtn">Play Word</button>
+      </div>
+      <div class="autocomplete" id="autocomplete"></div>
     </div>
 
     <div class="hint">
-      Try to meet the AI on the same word. It’s actively predicting your next move.
+      Any word works. The menu suggests close matches if you’re unsure how to spell something.
     </div>
   </div>
 
