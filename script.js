@@ -1,4 +1,4 @@
-// --- Category vocab + lightweight "semantic tags" for expert AI ---
+// --- Category anchors: known words + semantic tags for AI ---
 
 const CATEGORY_DATA = {
   food: {
@@ -117,6 +117,13 @@ const CATEGORY_DATA = {
   }
 };
 
+// Small generic word pool for autocomplete if you want to expand later
+const COMMON_WORDS = [
+  "water", "sugar", "salt", "coffee", "tea", "sandwich", "cookie",
+  "lion", "turtle", "penguin", "parrot",
+  "london", "paris", "tokyo"
+];
+
 // --- Game state ---
 
 let currentCategoryKey = "food";
@@ -135,11 +142,20 @@ const gameStateSpan = document.getElementById("gameState");
 const historyDiv = document.getElementById("history");
 const playerInput = document.getElementById("playerInput");
 const submitWordBtn = document.getElementById("submitWordBtn");
+const autocompleteDiv = document.getElementById("autocomplete");
+
+// autocomplete state
+let autocompleteItems = [];
+let autocompleteActiveIndex = -1;
 
 // --- Utility functions ---
 
 function normalizeWord(w) {
   return w.trim().toLowerCase();
+}
+
+function getCategoryData() {
+  return CATEGORY_DATA[currentCategoryKey];
 }
 
 function resetRound() {
@@ -154,6 +170,7 @@ function resetRound() {
   playerInput.value = "";
   playerInput.disabled = false;
   submitWordBtn.disabled = false;
+  hideAutocomplete();
   playerInput.focus();
 }
 
@@ -195,13 +212,10 @@ function endRound(message) {
   gameStateSpan.textContent = message;
   playerInput.disabled = true;
   submitWordBtn.disabled = true;
+  hideAutocomplete();
 }
 
-// --- Expert AI core ---
-
-function getCategoryData() {
-  return CATEGORY_DATA[currentCategoryKey];
-}
+// --- Similarity helpers ---
 
 function getTagsForWord(cat, word) {
   const tags = cat.tags[word];
@@ -219,37 +233,80 @@ function tagSimilarity(cat, w1, w2) {
   return inter / Math.max(t1.size, t2.size);
 }
 
-function surfaceSimilarity(w1, w2) {
-  if (!w1 || !w2) return 0;
-  if (w1[0] === w2[0]) return 0.25;
-  const shorter = w1.length < w2.length ? w1 : w2;
-  if (shorter.length >= 3 && w1.includes(shorter.slice(0, 3))) return 0.25;
-  return 0;
+function diceSimilarity(a, b) {
+  a = a.toLowerCase();
+  b = b.toLowerCase();
+  if (a === b) return 1;
+  if (a.length < 2 || b.length < 2) return 0;
+  const bigrams = (str) => {
+    const s = [];
+    for (let i = 0; i < str.length - 1; i++) {
+      s.push(str.slice(i, i + 2));
+    }
+    return s;
+  };
+  const aB = bigrams(a);
+  const bB = bigrams(b);
+  const setB = new Map();
+  for (const bg of bB) {
+    setB.set(bg, (setB.get(bg) || 0) + 1);
+  }
+  let inter = 0;
+  for (const bg of aB) {
+    const count = setB.get(bg) || 0;
+    if (count > 0) {
+      inter++;
+      setB.set(bg, count - 1);
+    }
+  }
+  return (2 * inter) / (aB.length + bB.length);
 }
+
+function surfaceSimilarity(w1, w2) {
+  let score = diceSimilarity(w1, w2);
+  if (w1[0] === w2[0]) score += 0.1;
+  return Math.min(score, 1);
+}
+
+// If one or both words are unknown, approximate via surface similarity.
+// If both are known, blend tags + surface.
+function semanticSimilarity(cat, w1, w2) {
+  const known1 = getTagsForWord(cat, w1).length > 0;
+  const known2 = getTagsForWord(cat, w2).length > 0;
+  const surf = surfaceSimilarity(w1, w2);
+  if (known1 && known2) {
+    const tagSim = tagSimilarity(cat, w1, w2);
+    return 0.7 * tagSim + 0.3 * surf;
+  }
+  return surf;
+}
+
+// --- Expert AI ---
 
 /**
  * Expert AI:
- * - Maintains a belief over all words in the category.
+ * - Accepts any player word.
+ * - Uses known category anchors as its internal vocabulary.
  * - Scores candidates by:
- *   - Similarity to your last word (strong weight).
- *   - Similarity to your previous words (weaker).
- *   - Avoiding words it already used.
- *   - Avoiding words you already used (unless trying to match).
- * - Occasionally "jumps" directly onto your last word if it thinks
- *   you're about to repeat it.
+ *   - Similarity to your last word (strong).
+ *   - Similarity to your recent words (trend).
+ *   - Avoiding repeats.
+ * - Sometimes directly jumps to your last word to force a match.
  */
 function chooseExpertAIWord(playerWord) {
   const cat = getCategoryData();
-  const candidates = cat.words;
-
+  const candidates = [...cat.words]; // internal vocab
   const normPlayer = normalizeWord(playerWord);
 
-  // If your word is in vocab and not used, sometimes snap to it immediately.
-  if (!usedWords.has(normPlayer) && candidates.includes(normPlayer)) {
-    // If you've repeated similar region, AI predicts direct match.
+  // If your last word hasn't been used by AI yet, sometimes snap to it.
+  if (!usedWords.has(normPlayer)) {
     const lastTwo = playerHistory.slice(-2);
-    if (lastTwo.length === 2 && lastTwo[0] === lastTwo[1]) {
-      return normPlayer;
+    const repeatedRegion =
+      lastTwo.length === 2 &&
+      semanticSimilarity(cat, lastTwo[0], lastTwo[1]) > 0.6;
+    const randomNudge = Math.random() < 0.25;
+    if (repeatedRegion || randomNudge) {
+      return normPlayer; // AI says exactly your word to try to match
     }
   }
 
@@ -258,28 +315,27 @@ function chooseExpertAIWord(playerWord) {
 
   for (const w of candidates) {
     const norm = normalizeWord(w);
-    if (usedWords.has(norm)) continue; // avoid repeats
+    if (usedWords.has(norm)) continue;
 
     let score = 0;
 
-    // Strong weight: similarity to your last word
-    score += 2.0 * tagSimilarity(cat, normPlayer, norm);
-    score += 1.0 * surfaceSimilarity(normPlayer, norm);
+    // Strong: similarity to your last word
+    score += 2.0 * semanticSimilarity(cat, normPlayer, norm);
 
-    // Weaker: similarity to your previous words (trend following)
+    // Trend: similarity to your previous words
     for (let i = 0; i < playerHistory.length; i++) {
       const pw = playerHistory[i];
-      const weight = 0.6 * (i + 1) / playerHistory.length; // later words matter more
-      score += weight * tagSimilarity(cat, pw, norm);
+      const weight = 0.6 * (i + 1) / playerHistory.length;
+      score += weight * semanticSimilarity(cat, pw, norm);
     }
 
-    // Avoid clustering too close to its own last word to keep moving toward you
+    // Avoid clustering around its own last word too much
     const aiLast = aiHistory[aiHistory.length - 1];
     if (aiLast) {
-      score -= 0.4 * tagSimilarity(cat, aiLast, norm);
+      score -= 0.4 * semanticSimilarity(cat, aiLast, norm);
     }
 
-    // Small bias toward "central" words (more tags = more general)
+    // Slight bias toward "central" words (more tags)
     const tagCount = getTagsForWord(cat, norm).length;
     score += 0.05 * tagCount;
 
@@ -289,17 +345,116 @@ function chooseExpertAIWord(playerWord) {
     }
   }
 
-  // Fallback: if everything was filtered, pick any unused candidate
   if (!bestWord) {
+    // Fallback: any unused candidate
     const remaining = candidates.filter(w => !usedWords.has(normalizeWord(w)));
-    if (remaining.length === 0) return candidates[0];
-    bestWord = normalizeWord(remaining[Math.floor(Math.random() * remaining.length)]);
+    if (remaining.length === 0) return normPlayer;
+    bestWord = normalizeWord(
+      remaining[Math.floor(Math.random() * remaining.length)]
+    );
   }
 
   return bestWord;
 }
 
-// --- Event handlers ---
+// --- Autocomplete ---
+
+function buildSuggestionPool() {
+  const cat = getCategoryData();
+  const pool = new Set([...cat.words, ...COMMON_WORDS]);
+  return Array.from(pool);
+}
+
+function computeSuggestionScore(input, candidate) {
+  const normInput = normalizeWord(input);
+  const normCand = normalizeWord(candidate);
+  if (!normInput) return 0;
+
+  let score = 0;
+
+  // Prefix bonus
+  if (normCand.startsWith(normInput)) {
+    score += 1.0;
+  }
+
+  // Surface similarity
+  score += 0.8 * diceSimilarity(normInput, normCand);
+
+  return score;
+}
+
+function updateAutocomplete() {
+  const value = playerInput.value;
+  const norm = normalizeWord(value);
+  if (norm.length < 2 || !isActive) {
+    hideAutocomplete();
+    return;
+  }
+
+  const pool = buildSuggestionPool();
+  const scored = pool
+    .map(word => ({
+      word,
+      score: computeSuggestionScore(norm, word)
+    }))
+    .filter(item => item.score > 0.2);
+
+  scored.sort((a, b) => b.score - a.score);
+
+  autocompleteItems = scored.slice(0, 6).map(item => item.word);
+  renderAutocomplete();
+}
+
+function renderAutocomplete() {
+  autocompleteDiv.innerHTML = "";
+  autocompleteActiveIndex = -1;
+
+  if (autocompleteItems.length === 0) {
+    hideAutocomplete();
+    return;
+  }
+
+  autocompleteItems.forEach((word, index) => {
+    const item = document.createElement("div");
+    item.className = "autocomplete-item";
+    item.textContent = word;
+    item.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      applyAutocompleteSelection(index);
+    });
+    autocompleteDiv.appendChild(item);
+  });
+
+  autocompleteDiv.style.display = "block";
+}
+
+function hideAutocomplete() {
+  autocompleteDiv.style.display = "none";
+  autocompleteItems = [];
+  autocompleteActiveIndex = -1;
+}
+
+function applyAutocompleteSelection(index) {
+  if (index < 0 || index >= autocompleteItems.length) return;
+  const word = autocompleteItems[index];
+  playerInput.value = word;
+  hideAutocomplete();
+  playerInput.focus();
+}
+
+function moveAutocompleteSelection(delta) {
+  if (autocompleteItems.length === 0) return;
+  autocompleteActiveIndex += delta;
+  if (autocompleteActiveIndex < 0) autocompleteActiveIndex = autocompleteItems.length - 1;
+  if (autocompleteActiveIndex >= autocompleteItems.length) autocompleteActiveIndex = 0;
+
+  const children = Array.from(autocompleteDiv.children);
+  children.forEach((el, idx) => {
+    el.classList.toggle("active", idx === autocompleteActiveIndex);
+  });
+}
+
+// --- Game flow ---
 
 function handleSubmitWord() {
   if (!isActive) return;
@@ -308,22 +463,16 @@ function handleSubmitWord() {
   const word = normalizeWord(raw);
   if (!word) return;
 
-  const cat = getCategoryData();
-  if (!cat.words.includes(word)) {
-    gameStateSpan.textContent = "That word isn't in my vocab for this category (prototype limitation). Try another.";
-    return;
-  }
-
   if (usedWords.has(word)) {
     gameStateSpan.textContent = "That word was already used. Try a different one.";
     return;
   }
 
-  // Player move
+  // Player move (any word allowed)
   usedWords.add(word);
   playerHistory.push(word);
 
-  // AI move (expert)
+  // AI move
   const aiWord = chooseExpertAIWord(word);
   usedWords.add(aiWord);
   aiHistory.push(aiWord);
@@ -337,12 +486,15 @@ function handleSubmitWord() {
   if (isMatch) {
     endRound(`Match on "${word}" in ${turnCount} turn${turnCount === 1 ? "" : "s"}!`);
   } else {
-    gameStateSpan.textContent = "No match yet. Think where the AI is heading.";
+    gameStateSpan.textContent = "No match yet. Try to think where the AI is heading.";
   }
 
   playerInput.value = "";
+  hideAutocomplete();
   playerInput.focus();
 }
+
+// --- Event listeners ---
 
 categorySelect.addEventListener("change", () => {
   currentCategoryKey = categorySelect.value;
@@ -351,13 +503,39 @@ categorySelect.addEventListener("change", () => {
 
 newRoundBtn.addEventListener("click", resetRound);
 submitWordBtn.addEventListener("click", handleSubmitWord);
+
+playerInput.addEventListener("input", () => {
+  updateAutocomplete();
+});
+
 playerInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
-    handleSubmitWord();
+    if (autocompleteDiv.style.display === "block" && autocompleteActiveIndex >= 0) {
+      e.preventDefault();
+      applyAutocompleteSelection(autocompleteActiveIndex);
+    } else {
+      handleSubmitWord();
+    }
+  } else if (e.key === "ArrowDown") {
+    if (autocompleteDiv.style.display === "block") {
+      e.preventDefault();
+      moveAutocompleteSelection(1);
+    }
+  } else if (e.key === "ArrowUp") {
+    if (autocompleteDiv.style.display === "block") {
+      e.preventDefault();
+      moveAutocompleteSelection(-1);
+    }
+  } else if (e.key === "Escape") {
+    hideAutocomplete();
   }
 });
 
+playerInput.addEventListener("blur", () => {
+  // slight delay so click on suggestion still registers
+  setTimeout(() => hideAutocomplete(), 120);
+});
+
 // Initial state
-gameStateSpan.textContent = "Pick a category and start a new round.";
 playerInput.disabled = true;
 submitWordBtn.disabled = true;
