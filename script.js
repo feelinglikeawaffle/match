@@ -1,17 +1,17 @@
 /********************************************************************
- * WORD CONVERGENCE — HUMAN‑LIKE AI
+ * WORD CONVERGENCE — TRUE HUMAN‑LIKE AI
  * Nigel Edition
  *
  * This AI:
- *  - Tracks semantic vectors for every word (even unknown ones)
- *  - Predicts the player's NEXT word (not current)
- *  - Moves toward the predicted intersection
- *  - Tracks trajectory of both players
- *  - Behaves like a human trying to converge
+ *  - NEVER predicts the player's next word
+ *  - ONLY uses the full history of both sides
+ *  - Forms its own internal “idea” each turn
+ *  - Moves toward the midpoint between both minds
+ *  - Behaves like a real human trying to converge
  ********************************************************************/
 
 // ---------------------------------------------------------------
-// CATEGORY KNOWLEDGE (anchors for meaning-space)
+// CATEGORY KNOWLEDGE (semantic anchors)
 // ---------------------------------------------------------------
 
 const CATEGORY_DATA = {
@@ -61,6 +61,8 @@ let usedWords = new Set();
 let playerHistory = [];
 let aiHistory = [];
 
+let aiIdea = null; // AI's internal thought before speaking
+
 // DOM
 const categorySelect = document.getElementById("categorySelect");
 const newRoundBtn = document.getElementById("newRoundBtn");
@@ -83,6 +85,8 @@ function resetRound() {
   usedWords = new Set();
   playerHistory = [];
   aiHistory = [];
+  aiIdea = null;
+
   historyDiv.innerHTML = "";
   turnCountSpan.textContent = "0";
   gameStateSpan.textContent = "Round started. Your move.";
@@ -124,19 +128,12 @@ function endRound(msg) {
 // SEMANTIC VECTOR ENGINE
 // ---------------------------------------------------------------
 
-/**
- * Convert a word into a semantic vector.
- * Known words → average of anchor vectors.
- * Unknown words → fuzzy match to anchors + spelling similarity.
- */
 function getWordVector(word, category) {
   const anchors = CATEGORY_DATA[category].anchors;
   const vec = {};
 
-  // Initialize all dimensions
   for (const dim in anchors) vec[dim] = 0;
 
-  // If word is known in any anchor group
   let found = false;
   for (const dim in anchors) {
     if (anchors[dim].includes(word)) {
@@ -147,19 +144,18 @@ function getWordVector(word, category) {
 
   if (found) return vec;
 
-  // Unknown word → fuzzy match to anchor words
+  // Unknown word → fuzzy match
   for (const dim in anchors) {
     let best = 0;
     for (const anchor of anchors[dim]) {
       best = Math.max(best, dice(word, anchor));
     }
-    vec[dim] = best * 0.8; // soften unknowns
+    vec[dim] = best * 0.7;
   }
 
   return vec;
 }
 
-/** Dice similarity for fuzzy matching */
 function dice(a, b) {
   a = a.toLowerCase();
   b = b.toLowerCase();
@@ -189,48 +185,83 @@ function dice(a, b) {
   return (2 * matches) / (A.length + B.length);
 }
 
-/** Vector similarity */
 function dot(a, b) {
   let s = 0;
   for (const k in a) s += a[k] * b[k];
   return s;
 }
 
-/********************************************************************
- * TRUE CONVERGENCE AI — reacts only to history, not prediction
- ********************************************************************/
+// ---------------------------------------------------------------
+// TRUE HUMAN‑LIKE AI
+// ---------------------------------------------------------------
 
-function chooseAIWord(playerWord) {
+/**
+ * AI THINKS FIRST:
+ *  - Based only on history
+ *  - Forms an internal idea (semantic midpoint)
+ *  - Does NOT know the player's next word
+ */
+function aiThink() {
   const category = currentCategoryKey;
-  const anchors = CATEGORY_DATA[category].anchors;
+
+  if (playerHistory.length === 0 && aiHistory.length === 0) {
+    // First turn: AI picks a central anchor
+    aiIdea = pickCentralAnchor(category);
+    return;
+  }
+
+  // Compute average vector of all words said so far
+  const allWords = [...playerHistory, ...aiHistory];
+  const avg = {};
+
+  const dims = Object.keys(CATEGORY_DATA[category].anchors);
+  dims.forEach(dim => avg[dim] = 0);
+
+  for (const w of allWords) {
+    const vec = getWordVector(w, category);
+    for (const dim in vec) avg[dim] += vec[dim];
+  }
+
+  for (const dim in avg) avg[dim] /= allWords.length;
+
+  // AI's internal idea is the anchor closest to the average
+  aiIdea = pickClosestAnchor(avg, category);
+}
+
+/**
+ * AI SPEAKS AFTER PLAYER:
+ *  - Compares its internal idea to the player's actual word
+ *  - Moves toward the midpoint between the two
+ */
+function aiSpeak(playerWord) {
+  const category = currentCategoryKey;
 
   const playerVec = getWordVector(playerWord, category);
+  const aiVec = getWordVector(aiIdea, category);
 
-  // If AI has a previous word, compute midpoint
-  let aiVec = null;
-  if (aiHistory.length > 0) {
-    const lastAI = aiHistory[aiHistory.length - 1];
-    aiVec = getWordVector(lastAI, category);
-  }
-
-  // If no AI history, just pick something near the player's word
-  if (!aiVec) {
-    return pickClosestAnchor(playerVec, category);
-  }
-
-  // Compute midpoint vector (the "meeting point")
+  // Midpoint between AI's idea and player's actual word
   const midpoint = {};
-  for (const dim in playerVec) {
-    midpoint[dim] = (playerVec[dim] + aiVec[dim]) / 2;
+  for (const dim in aiVec) {
+    midpoint[dim] = (aiVec[dim] + playerVec[dim]) / 2;
   }
 
-  // AI chooses the anchor word closest to the midpoint
+  // AI chooses anchor closest to midpoint
   return pickClosestAnchor(midpoint, category);
 }
 
-/********************************************************************
- * Helper: pick the anchor word closest to a target vector
- ********************************************************************/
+function pickCentralAnchor(category) {
+  const anchors = CATEGORY_DATA[category].anchors;
+  const dims = Object.keys(anchors);
+
+  // Pick the dimension with the most anchors
+  let bestDim = dims[0];
+  for (const dim of dims) {
+    if (anchors[dim].length > anchors[bestDim].length) bestDim = dim;
+  }
+
+  return anchors[bestDim][0];
+}
+
 function pickClosestAnchor(targetVec, category) {
   const anchors = CATEGORY_DATA[category].anchors;
   const allWords = Object.values(anchors).flat();
@@ -251,13 +282,11 @@ function pickClosestAnchor(targetVec, category) {
     }
   }
 
-  // fallback
-  return bestWord || Object.values(anchors).flat()[0];
+  return bestWord || allWords[0];
 }
 
-
 // ---------------------------------------------------------------
-// AUTOCOMPLETE (unchanged)
+// AUTOCOMPLETE
 // ---------------------------------------------------------------
 
 function hideAutocomplete() {
@@ -310,10 +339,15 @@ function handleSubmitWord() {
     return;
   }
 
+  // AI THINKS BEFORE PLAYER SPEAKS
+  aiThink();
+
+  // Player move
   usedWords.add(word);
   playerHistory.push(word);
 
-  const aiWord = chooseAIWord(word);
+  // AI SPEAKS AFTER PLAYER
+  const aiWord = aiSpeak(word);
   usedWords.add(aiWord);
   aiHistory.push(aiWord);
 
@@ -326,7 +360,7 @@ function handleSubmitWord() {
   if (match) {
     endRound(`Match on "${word}" in ${turnCount} turns!`);
   } else {
-    gameStateSpan.textContent = "No match yet. Think where the AI is heading.";
+    gameStateSpan.textContent = "No match yet. Keep converging.";
   }
 
   playerInput.value = "";
