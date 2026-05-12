@@ -196,9 +196,9 @@ function dot(a, b) {
   return s;
 }
 
-// ---------------------------------------------------------------
-// HUMAN‑LIKE CONVERGENCE AI
-// ---------------------------------------------------------------
+/********************************************************************
+ * TRUE CONVERGENCE AI — reacts only to history, not prediction
+ ********************************************************************/
 
 function chooseAIWord(playerWord) {
   const category = currentCategoryKey;
@@ -206,32 +206,44 @@ function chooseAIWord(playerWord) {
 
   const playerVec = getWordVector(playerWord, category);
 
-  // Predict player's next move (trajectory)
-  let predictedVec = { ...playerVec };
-
-  if (playerHistory.length >= 2) {
-    const prev = getWordVector(playerHistory[playerHistory.length - 2], category);
-    const dx = {};
-    for (const dim in prev) dx[dim] = playerVec[dim] - prev[dim];
-
-    // predicted = current + movement
-    for (const dim in predictedVec) {
-      predictedVec[dim] += dx[dim] * 0.8;
-    }
+  // If AI has a previous word, compute midpoint
+  let aiVec = null;
+  if (aiHistory.length > 0) {
+    const lastAI = aiHistory[aiHistory.length - 1];
+    aiVec = getWordVector(lastAI, category);
   }
 
-  // AI tries to move toward predictedVec
+  // If no AI history, just pick something near the player's word
+  if (!aiVec) {
+    return pickClosestAnchor(playerVec, category);
+  }
+
+  // Compute midpoint vector (the "meeting point")
+  const midpoint = {};
+  for (const dim in playerVec) {
+    midpoint[dim] = (playerVec[dim] + aiVec[dim]) / 2;
+  }
+
+  // AI chooses the anchor word closest to the midpoint
+  return pickClosestAnchor(midpoint, category);
+}
+
+/********************************************************************
+ * Helper: pick the anchor word closest to a target vector
+ ********************************************************************/
+function pickClosestAnchor(targetVec, category) {
+  const anchors = CATEGORY_DATA[category].anchors;
+  const allWords = Object.values(anchors).flat();
+
   let bestWord = null;
   let bestScore = -Infinity;
 
-  const allCandidates = Object.values(anchors).flat();
-
-  for (const w of allCandidates) {
+  for (const w of allWords) {
     const norm = normalize(w);
     if (usedWords.has(norm)) continue;
 
     const vec = getWordVector(norm, category);
-    const score = dot(vec, predictedVec);
+    const score = dot(vec, targetVec);
 
     if (score > bestScore) {
       bestScore = score;
@@ -240,10 +252,9 @@ function chooseAIWord(playerWord) {
   }
 
   // fallback
-  if (!bestWord) bestWord = playerWord;
-
-  return bestWord;
+  return bestWord || Object.values(anchors).flat()[0];
 }
+
 
 // ---------------------------------------------------------------
 // AUTOCOMPLETE (unchanged)
